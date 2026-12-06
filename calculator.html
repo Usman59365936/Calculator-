@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocket Calculator</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#DDE4EA;--card:#EEF2F5;--key:#FFFFFF;--kt:#17252E;--fn:#CAD6DE;--op:#0F5C63;--opt:#FFFFFF;--eq:#E4572E;--eqt:#FFFFFF;--tx:#14212A;--mu:#5B6B76;--ln:#C3CED6;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1418;--card:#172128;--key:#223039;--kt:#E6EEF2;--fn:#2D3E49;--op:#1B7F88;--opt:#FFFFFF;--eq:#FF7A4D;--eqt:#1A0E08;--tx:#EAF1F5;--mu:#8CA0AD;--ln:#2C3B45;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0E1418;--card:#172128;--key:#223039;--kt:#E6EEF2;--fn:#2D3E49;--op:#1B7F88;--opt:#FFFFFF;--eq:#FF7A4D;--eqt:#1A0E08;--tx:#EAF1F5;--mu:#8CA0AD;--ln:#2C3B45;color-scheme:dark}
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--tx);font-family:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center;align-items:center;padding:16px}
+[hidden]{display:none!important}
+.calc{width:100%;max-width:400px;background:var(--card);border:1px solid var(--ln);border-radius:28px;padding:16px}
+.bar{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.chip{font:inherit;font-size:.8rem;font-weight:600;border:1px solid var(--ln);background:transparent;color:var(--tx);border-radius:999px;padding:6px 12px;cursor:pointer}
+.chip.on{background:var(--op);color:var(--opt);border-color:var(--op)}
+.bar .sp{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:.8rem;color:var(--mu)}
+#mi{font-weight:800;color:var(--op)}
+.disp{padding:10px 6px 14px;text-align:right}
+#top{min-height:1.5em;color:var(--mu);font-size:1rem;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+#main{font-size:2.8rem;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums;word-break:break-all;cursor:copy}
+.grid{display:grid;gap:8px}
+.mem{grid-template-columns:repeat(4,1fr);margin-bottom:8px}
+.sci{grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px}
+.main{grid-template-columns:repeat(4,1fr)}
+.grid button{font:inherit;border:0;cursor:pointer;background:var(--key);color:var(--kt);border-radius:16px;height:56px;font-size:1.3rem;font-weight:600;transition:transform .08s}
+.grid button:active{transform:scale(.95)}
+.grid button.fn{background:var(--fn)}
+.grid button.op{background:var(--op);color:var(--opt)}
+.grid button.eq{background:var(--eq);color:var(--eqt);font-weight:800}
+.mem button{height:34px;font-size:.8rem;border-radius:12px;background:transparent;border:1px solid var(--ln);color:var(--mu)}
+.sci button{height:40px;font-size:.85rem;border-radius:12px;background:var(--fn)}
+button:focus-visible{outline:3px solid var(--eq);outline-offset:2px}
+#hp .hh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+#hl{list-style:none;margin:0;padding:0;max-height:440px;overflow:auto}
+#hl li button{width:100%;display:flex;flex-direction:column;align-items:flex-end;gap:2px;font:inherit;background:none;border:0;border-bottom:1px solid var(--ln);color:var(--tx);padding:10px 4px;cursor:pointer}
+#hl li button span{font-size:.9rem;color:var(--mu)}
+#hl li button strong{font-size:1.4rem}
+#hl .empty{color:var(--mu);padding:20px 4px;text-align:center}
+@media (prefers-reduced-motion:reduce){.grid button{transition:none}}
+</style>
+</head>
+<body>
+<main class="calc">
+  <div class="bar">
+    <button class="chip" id="sciBtn">Scientific</button>
+    <button class="chip" id="deg">Deg</button>
+    <button class="chip" id="histBtn">History</button>
+    <div class="sp"><span id="mi" hidden>M</span><span id="note" aria-live="polite"></span></div>
+  </div>
+  <div class="disp"><div id="top"></div><div id="main" title="Tap to copy">0</div></div>
+  <section id="hp" hidden>
+    <div class="hh"><strong>History</strong><button class="chip" id="hc">Clear</button></div>
+    <ul id="hl"></ul>
+  </section>
+  <div id="pad">
+    <div class="grid mem" id="mem"></div>
+    <div class="grid sci" id="sci" hidden></div>
+    <div class="grid main" id="keys"></div>
+  </div>
+</main>
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+let expr="",last="",done=false,err=false,deg=true,mem=0,prev="0",hist=[];
+try{hist=JSON.parse(localStorage.getItem("calc-history")||"[]")}catch(e){hist=[]}
+const save=()=>{try{localStorage.setItem("calc-history",JSON.stringify(hist))}catch(e){}};
+
+/* ---------- math engine (no eval) ---------- */
+const cl=x=>Math.round(x*1e12)/1e12;
+const rad=x=>deg?x*Math.PI/180:x, back=x=>deg?x*180/Math.PI:x;
+const FN={sin:x=>cl(Math.sin(rad(x))),cos:x=>cl(Math.cos(rad(x))),tan:x=>cl(Math.tan(rad(x))),
+  asin:x=>back(Math.asin(x)),acos:x=>back(Math.acos(x)),atan:x=>back(Math.atan(x)),
+  ln:Math.log,log:Math.log10,sqrt:Math.sqrt,abs:Math.abs};
+const fact=n=>{const k=Math.round(n);if(n<0||k>170||Math.abs(n-k)>1e-9)throw 0;let r=1;for(let i=2;i<=k;i++)r*=i;return r};
+
+function calc(src){
+  let s=src.replace(/×/g,"*").replace(/÷/g,"/").replace(/[−–]/g,"-");
+  s+=")".repeat(Math.max(0,(s.match(/\(/g)||[]).length-(s.match(/\)/g)||[]).length));
+  const re=/(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+)|([a-z]+)|(π)|(\S)/gy,T=[];let m;
+  while((m=re.exec(s))){T.push(m[1]!==undefined?{n:parseFloat(m[1])}:m[2]?{id:m[2]}:m[3]?{id:"π"}:{op:m[4]})}
+  let p=0;
+  const op=c=>T[p]&&T[p].op===c;
+  const starts=()=>{const t=T[p];return !!t&&(t.n!==undefined||!!t.id||t.op==="(")};
+  const E=()=>{let v=Tm();for(;;){if(op("+")){p++;v+=Tm()}else if(op("-")){p++;v-=Tm()}else return v}};
+  const Tm=()=>{let v=U();for(;;){if(op("*")){p++;v*=U()}else if(op("/")){p++;v/=U()}else if(starts())v*=U();else return v}};
+  const U=()=>{if(op("-")){p++;return -U()}if(op("+")){p++;return U()}return W()};
+  const W=()=>{const b=Q();if(op("^")){p++;return Math.pow(b,U())}return b};
+  const Q=()=>{let v=P();for(;;){if(op("!")){p++;v=fact(v)}else if(op("%")){p++;v/=100}else return v}};
+  const P=()=>{const t=T[p++];if(!t)throw 0;
+    if(t.n!==undefined)return t.n;
+    if(t.op==="("){const v=E();if(!op(")"))throw 0;p++;return v}
+    if(t.id==="π")return Math.PI;
+    if(t.id==="e")return Math.E;
+    if(FN[t.id]){if(!op("("))throw 0;p++;const v=E();if(!op(")"))throw 0;p++;return FN[t.id](v)}
+    throw 0};
+  const v=E();if(p<T.length||!isFinite(v))throw 0;return v;
+}
+const fmt=v=>{const n=Number(v.toPrecision(12));let s=String(n);
+  if(/e/.test(s))s=n.toExponential(8).replace(/\.?0+e/,"e");
+  return s.replace("-","−")};
+const val=()=>parseFloat((done?expr:prev).replace(/−/g,"-"))||0;
+function preview(){
+  const s=expr.replace(/(?:[+−×÷^(]|asin|acos|atan|sin|cos|tan|ln|log|sqrt|abs)+$/,"");
+  if(!s)return"0";
+  try{return fmt(calc(s))}catch(e){return prev}
+}
+
+/* ---------- display ---------- */
+function render(){
+  const t=$("#top"),m=$("#main");
+  if(err){t.textContent=expr;m.textContent="Error"}
+  else if(done){t.textContent=last+" =";m.textContent=expr}
+  else{t.textContent=expr;prev=preview();m.textContent=prev}
+  const n=m.textContent.length;
+  m.style.fontSize=n>16?"1.5rem":n>11?"2rem":"2.8rem";
+  t.scrollLeft=t.scrollWidth;
+  $("#mi").hidden=!mem;
+  $("#deg").textContent=deg?"Deg":"Rad";
+}
+function flash(msg){const n=$("#note");n.textContent=msg;setTimeout(()=>n.textContent="",1200)}
+
+/* ---------- input ---------- */
+const isEnd=()=>/[\d.)πe!%]$/.test(expr);
+const FNS=["sin","cos","tan","asin","acos","atan","ln","log","sqrt","abs"];
+function press(k){
+  err=false;
+  if(/^\d$/.test(k)){if(done){expr="";done=false}expr+=k}
+  else if(k==="."){
+    if(done){expr="";done=false}
+    const n=expr.match(/[\d.]*$/)[0];
+    if(n.includes("."))return render();
+    expr+=n===""?"0.":".";
+  }
+  else if("+−×÷^".includes(k)){
+    done=false;
+    if(!expr){if(k==="−")expr="−"}
+    else if(/[+−×÷^]$/.test(expr)){if(expr.length>1||k==="−")expr=expr.slice(0,-1)+k}
+    else if(!/\($/.test(expr)||k==="−")expr+=k;
+  }
+  else if(k==="pow")return press("^");
+  else if(FNS.includes(k)){
+    if(done){expr=k+"("+expr+")";done=false}
+    else expr+=(isEnd()?"×":"")+k+"(";
+  }
+  else if(k==="("){if(done){expr="";done=false}expr+=(isEnd()?"×":"")+"("}
+  else if(k===")"){
+    const o=(expr.match(/\(/g)||[]).length,c=(expr.match(/\)/g)||[]).length;
+    if(o>c&&!/[+−×÷^(]$/.test(expr))expr+=")";
+  }
+  else if(k==="pi"||k==="e"){
+    if(done){expr="";done=false}else if(isEnd())expr+="×";
+    expr+=k==="pi"?"π":"e";
+  }
+  else if(k==="fact"||k==="%"){if(isEnd()){done=false;expr+=k==="fact"?"!":"%"}}
+  else if(k==="sq"){if(isEnd()){done=false;expr+="^2"}}
+  else if(k==="inv"){if(expr){expr="1÷("+expr+")";done=false}}
+  else if(k==="neg"){
+    if(done){expr=expr[0]==="−"?expr.slice(1):"−"+expr}
+    else{
+      const w=expr.match(/\(−([\d.]+)\)$/),n=expr.match(/([\d.]+)$/);
+      if(w)expr=expr.slice(0,w.index)+w[1];
+      else if(n)expr=expr.slice(0,n.index)+"(−"+n[1]+")";
+    }
+  }
+  else if(k==="ac"){expr="";last="";done=false;prev="0"}
+  else if(k==="bs"){
+    if(done){expr="";done=false}
+    else expr=expr.replace(/(?:asin|acos|atan|sin|cos|tan|ln|log|sqrt|abs)\($|.$/,"");
+  }
+  else if(k==="="){
+    if(!expr||done)return render();
+    try{
+      const r=fmt(calc(expr));
+      hist.unshift({e:expr,r});hist=hist.slice(0,40);save();
+      last=expr;expr=r;done=true;
+    }catch(e){err=true}
+  }
+  else if(k==="mc")mem=0;
+  else if(k==="mr"){if(mem){if(done){expr="";done=false}else if(isEnd())expr+="×";expr+=fmt(mem)}}
+  else if(k==="mp"){mem+=val();flash("Added to memory")}
+  else if(k==="mm"){mem-=val();flash("Subtracted from memory")}
+  render();
+}
+
+/* ---------- UI wiring ---------- */
+const SCI=[["sin"],["cos"],["tan"],["asin","sin⁻¹"],["acos","cos⁻¹"],["atan","tan⁻¹"],
+  ["ln"],["log"],["sqrt","√"],["abs"],["fact","n!"],["inv","1/x"],
+  ["(","("],[")",")"],["pi","π"],["e"],["sq","x²"],["pow","xʸ"]];
+const MAIN=[["ac","AC","fn"],["bs","⌫","fn"],["%","%","fn"],["÷","÷","op"],
+  ["7"],["8"],["9"],["×","×","op"],["4"],["5"],["6"],["−","−","op"],
+  ["1"],["2"],["3"],["+","+","op"],["neg","±","fn"],["0"],["."],["=","=","eq"]];
+const MEM=[["mc","MC"],["mr","MR"],["mp","M+"],["mm","M−"]];
+function build(id,list){
+  list.forEach(([k,l,c])=>{
+    const b=document.createElement("button");
+    b.dataset.k=k;b.textContent=l||k;if(c)b.className=c;
+    $(id).append(b);
+  });
+}
+build("#sci",SCI);build("#keys",MAIN);build("#mem",MEM);
+
+document.addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(b)press(b.dataset.k)});
+$("#sciBtn").onclick=e=>{const g=$("#sci");g.hidden=!g.hidden;e.target.classList.toggle("on",!g.hidden)};
+$("#deg").onclick=()=>{deg=!deg;render()};
+$("#main").onclick=()=>{
+  try{navigator.clipboard.writeText($("#main").textContent.replace("−","-")).then(()=>flash("Copied")).catch(()=>{})}catch(e){}
+};
+
+function rh(){
+  const ul=$("#hl");ul.textContent="";
+  if(!hist.length){const li=document.createElement("li");li.className="empty";li.textContent="No calculations yet. Press = to save one.";ul.append(li);return}
+  hist.forEach(h=>{
+    const li=document.createElement("li"),b=document.createElement("button"),a=document.createElement("span"),r=document.createElement("strong");
+    a.textContent=h.e+" =";r.textContent=h.r;b.append(a,r);
+    b.onclick=()=>{expr=h.r;last=h.e;done=true;err=false;tog(false);render()};
+    li.append(b);ul.append(li);
+  });
+}
+function tog(open){
+  $("#hp").hidden=!open;$("#pad").hidden=open;
+  $("#histBtn").classList.toggle("on",open);
+  if(open)rh();
+}
+$("#histBtn").onclick=()=>tog($("#hp").hidden);
+$("#hc").onclick=()=>{hist=[];save();rh()};
+
+addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key;let m=null;
+  if(/^\d$/.test(k))m=k;
+  else if(k==="."||k===",")m=".";
+  else if(k==="+")m="+";
+  else if(k==="-")m="−";
+  else if(k==="*")m="×";
+  else if(k==="/")m="÷";
+  else if(k==="^")m="^";
+  else if(k==="("||k===")")m=k;
+  else if(k==="%")m="%";
+  else if(k==="!")m="fact";
+  else if(k==="Enter"||k==="=")m="=";
+  else if(k==="Backspace")m="bs";
+  else if(k==="Escape")m="ac";
+  else if(k==="p")m="pi";
+  if(m){e.preventDefault();press(m)}
+});
+render();
+})();
+</script>
+</body>
+</html>
